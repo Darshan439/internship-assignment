@@ -1,10 +1,11 @@
+import re
 import sys
 import csv
 import requests
 from bs4 import BeautifulSoup
 
 
-BASE_URL = "https://mdcomputers.in/index.php"
+BASE_URL = "https://mdcomputers.in/"
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -12,6 +13,8 @@ HEADERS = {
         "Chrome/120.0.0.0 Safari/537.36"
     )
 }
+
+PRICE_RE = re.compile(r"\u20b9[\d,]+")
 
 
 def scrape_products(search_term: str):
@@ -22,19 +25,31 @@ def scrape_products(search_term: str):
 
     soup = BeautifulSoup(response.text, "html.parser")
     products = []
+    seen_links = set()
 
-    # Product cards on MDComputers listing pages
-    for card in soup.select(".product-thumb"):
-        name_tag = card.select_one(".caption h4 a") or card.select_one(".name a")
-        price_tag = card.select_one(".price")
-        link_tag = card.select_one("a")
-
-        if not name_tag:
+    for heading in soup.find_all(["h3", "h4"]):
+        link_tag = heading.find("a", href=True)
+        if not link_tag or "/product/" not in link_tag["href"]:
             continue
 
-        name = name_tag.get_text(strip=True)
-        price = price_tag.get_text(strip=True) if price_tag else "N/A"
-        link = link_tag["href"] if link_tag and link_tag.has_attr("href") else "N/A"
+        link = link_tag["href"]
+        if link in seen_links:
+            continue
+        seen_links.add(link)
+
+        name = link_tag.get_text(strip=True)
+        if not name:
+            continue
+
+        price = "N/A"
+        container = heading.parent or heading
+        search_scope = container.find_all_next(limit=6)
+        for el in [container] + search_scope:
+            text = el.get_text(" ", strip=True) if hasattr(el, "get_text") else ""
+            match = PRICE_RE.findall(text)
+            if match:
+                price = match[-1]
+                break
 
         products.append({"name": name, "price": price, "link": link})
 
